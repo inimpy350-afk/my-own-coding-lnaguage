@@ -1,0 +1,241 @@
+import ast, operator as op, re, sys
+
+OPS = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.Div: op.truediv,
+       ast.Gt: op.gt, ast.Lt: op.lt, ast.GtE: op.ge, ast.LtE: op.le,
+       ast.Eq: op.eq, ast.NotEq: op.ne}
+variables = {}
+
+def calc(node):
+    if isinstance(node, ast.Constant): return node.value
+    if isinstance(node, ast.Name): return variables[node.id]
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub): return -calc(node.operand)
+    if isinstance(node, ast.BinOp): return OPS[type(node.op)](calc(node.left), calc(node.right))
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        return OPS[type(node.ops[0])](calc(node.left), calc(node.comparators[0]))
+    raise ValueError("I don't understand this expression")
+
+def value(text):
+    return calc(ast.parse(text.strip(), mode="eval").body)
+
+def fill(text):
+    return re.sub(r"\{(\w+)\}", lambda m: str(variables.get(m[1], m[0])), text)
+
+commands = {}
+
+import os, random, time
+
+# command: number of things it needs
+EXTRA = {"random": 3, "wait": 1, "clear": 0, "beep": 0, "color": 1, "choose": 2,
+         "add": 2, "upper": 1, "lower": 1, "length": 2, "today": 1, "create": 1,
+         "write": 2, "read": 2, "list": 0, "window": 2, "circle": 4,
+         "box": 5, "text": 3, "show": 0}
+COLORS = {"red": 31, "green": 32, "yellow": 33, "blue": 34, "white": 37}
+screen = {}
+
+def safe(name):
+    # files stay inside the makfiles folder
+    os.makedirs("makfiles", exist_ok=True)
+    return os.path.join("makfiles", os.path.basename(name))
+
+def extra(word, rest):
+    need = EXTRA[word]
+    a = fill(rest).split(" ", need - 1) if need else []
+    if len(a) < need: raise ValueError(word + " needs %d things" % need)
+    if word == "random": variables[a[0]] = random.randint(int(a[1]), int(a[2]))
+    elif word == "wait": time.sleep(float(a[0]))
+    elif word == "clear": os.system("cls" if os.name == "nt" else "clear")
+    elif word == "beep": print("\a", end="")
+    elif word == "color":
+        os.system("")
+        print("\033[%dm" % COLORS[a[0]], end="")
+    elif word == "choose": variables[a[0]] = random.choice(a[1].split(",")).strip()
+    elif word == "add": variables[a[0]] += value(a[1])
+    elif word == "upper": variables[a[0]] = str(variables[a[0]]).upper()
+    elif word == "lower": variables[a[0]] = str(variables[a[0]]).lower()
+    elif word == "length": variables[a[0]] = len(str(variables[a[1]]))
+    elif word == "today": variables[a[0]] = time.strftime("%d.%m.%Y")
+    elif word == "create": open(safe(a[0]), "a").close()
+    elif word == "write":
+        with open(safe(a[0]), "a", encoding="utf-8") as f: f.write(a[1] + "\n")
+    elif word == "read":
+        with open(safe(a[1]), encoding="utf-8") as f: variables[a[0]] = f.read()
+    elif word == "list":
+        safe("x"); print("\n".join(os.listdir("makfiles")))
+    elif word == "window":
+        import tkinter as tk
+        screen["root"] = tk.Tk()
+        screen["c"] = tk.Canvas(screen["root"], width=int(a[0]), height=int(a[1]))
+        screen["c"].pack()
+    elif word == "circle":
+        x, y, r = map(int, a[:3])
+        screen["c"].create_oval(x - r, y - r, x + r, y + r, fill=a[3])
+    elif word == "box":
+        x, y, w, h = map(int, a[:4])
+        screen["c"].create_rectangle(x, y, x + w, y + h, fill=a[4])
+    elif word == "text": screen["c"].create_text(int(a[0]), int(a[1]), text=a[2])
+    elif word == "show": screen["root"].mainloop()
+
+def block_end(lines, start):
+    depth = 0
+    for i in range(start, len(lines)):
+        if lines[i].endswith("("): depth += 1
+        if lines[i] == ")":
+            depth -= 1
+            if depth == 0: return i
+    raise ValueError("missing ')'")
+
+def run(lines):
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        word, _, rest = line.partition(" ")
+        out = re.fullmatch(r'output\s*=\s*"(.*)"', line)
+        if not line or line.startswith("#"):
+            pass
+        elif out:
+            print(fill(out[1]))
+        elif word in ("command", "if", "repeat"):
+            if not rest.endswith("("):
+                raise ValueError("open it with ( : " + line)
+            head = rest[:-1].strip()
+            end = block_end(lines, i)
+            body = lines[i + 1:end]
+            if word == "command":
+                if not any(l and not l.startswith("#") for l in body):
+                    raise ValueError("command '" + head + "' needs something to do")
+                commands[head] = body
+            elif word == "repeat":
+                for _ in range(int(value(head))): run(body)
+            elif value(head):
+                run(body)
+            i = end
+        elif word == "say":
+            print(fill(rest))
+        elif line in commands:
+            run(commands[line])
+        elif word in EXTRA:
+            extra(word, rest)
+        elif word == "ask":
+            name, _, question = rest.partition(" ")
+            answer = input(fill(question) + " ")
+            try: variables[name] = float(answer) if "." in answer else int(answer)
+            except ValueError: variables[name] = answer
+        elif word == "set":
+            name, _, expr = rest.partition("=")
+            variables[name.strip()] = value(expr)
+        else:
+            raise ValueError("unknown command: " + line)
+        i += 1
+
+HELP = """HOW TO CODE IN MAKINSO (mak)
+
+output = "Hi!"        show text
+say Hi!               also shows text
+ask name Your name?   ask a question
+set x = 5 * 2         do math
+say x is {x}          show a value
+
+command greet (       make your own command
+  output = "Hello!"
+)
+greet                 use it
+
+repeat 3 (            do something 3 times
+  say again
+)
+
+if x > 3 (            only if true
+  say big
+)
+
+MORE:
+random n 1 10 | choose x a,b,c | add n 1 | wait 2
+clear | beep | color green | today d
+upper x | lower x | length n x
+create a.txt | write a.txt Hi | read x a.txt | list
+window 400 300 | circle 50 50 20 red
+box 10 10 80 40 blue | text 100 100 Hi | show
+
+Each ) goes on its own line. Click Export to save."""
+
+def check(lines):
+    known, stack = set(), []
+    for n, line in enumerate(lines, 1):
+        word, _, rest = line.partition(" ")
+        try:
+            if not line or line.startswith("#") or word == "say" or re.fullmatch(r'output\s*=\s*".*"', line) or line in known:
+                pass
+            elif line == ")":
+                kind, filled = stack.pop()
+                if kind == "command" and not filled:
+                    raise ValueError("a command needs something to do")
+                continue
+            elif word in ("command", "if", "repeat") and rest.endswith("("):
+                head = rest[:-1].strip()
+                if word == "command": known.add(head)
+                else: ast.parse(head, mode="eval")
+                if stack: stack[-1][1] = True
+                stack.append([word, False])
+                continue
+            elif word in EXTRA and len(rest.split()) >= EXTRA[word]:
+                pass
+            elif word == "set" and "=" in rest:
+                ast.parse(rest.split("=", 1)[1].strip(), mode="eval")
+            elif word != "ask" or not rest:
+                raise ValueError("unknown command: " + line)
+            if line and not line.startswith("#") and stack: stack[-1][1] = True
+        except IndexError:
+            raise ValueError("line %d: extra )" % n)
+        except (ValueError, SyntaxError) as e:
+            raise ValueError("line %d: %s" % (n, e))
+    if stack: raise ValueError("missing )")
+
+def open_file(path):
+    print("Reading file...")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = [l.strip() for l in f]
+        check(lines)
+    except Exception as e:
+        print("The file can't be read:", e)
+        input("Press Enter to close...")
+        return
+    print("The file can be read!")
+    print("Type execute to run it, or stop to close.")
+    while True:
+        choice = input("mak> ").strip().lower()
+        if choice == "stop": break
+        if choice == "execute":
+            variables.clear(); commands.clear()
+            try: run(lines)
+            except Exception as e: print("Error:", e)
+        else:
+            print("Type execute or stop.")
+
+def editor():
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    root = tk.Tk()
+    root.title("Makinso (mak)")
+    box = tk.Text(root, font=("Consolas", 12), undo=True)
+    def export():
+        path = filedialog.asksaveasfilename(defaultextension=".mak", filetypes=[("Mak file", "*.mak")])
+        if path:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(box.get("1.0", "end-1c"))
+            messagebox.showinfo("Export", "Saved! Now open your .mak file.")
+    def enter(event):
+        if box.get("insert linestart", "insert lineend").strip().lower() == "help":
+            box.delete("insert linestart", "insert lineend")
+            messagebox.showinfo("Help", HELP)
+            return "break"
+    tk.Label(root, text="Type help and press Enter to learn").pack()
+    tk.Button(root, text="Export", command=export).pack()
+    box.pack(fill="both", expand=True)
+    box.bind("<Return>", enter)
+    box.focus()
+    root.mainloop()
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1: open_file(sys.argv[1])
+    else: editor()
