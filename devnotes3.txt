@@ -1,0 +1,11 @@
+Michael:Hmmmm..... 
+Jerron:Michael i found a bug in Makinso!
+  Michael:Which one
+  Jerron:Its terrible
+Michael:Then what is it
+Jerron:If you make a code right
+Michael:What do oyu mean by that
+Jerron:Like if you code in MAK there are 6 diffferent versions you did amke so if you code one using one it only works in the one u coded it in 
+Michael:LLike so people need to know which Makinso version was used?
+Jerron:Yes or it wont work
+Michael:We gotta fix that in version 0.7
