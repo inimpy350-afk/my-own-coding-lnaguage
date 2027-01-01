@@ -1,0 +1,12 @@
+# Makinso 9.0 demo
+banner("MAKINSO 9")
+set(x, 5)
+square(x)
+say("5 squared = {x}")
+list(n)
+push(n, "4")
+push(n, "10")
+average(a, n)
+say("Average: {a}")
+dice(d)
+typewrite("You rolled {d}")
